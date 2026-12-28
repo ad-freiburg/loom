@@ -711,6 +711,17 @@ size_t InnerClique::getNumBranchesIn(
 }
 
 // _____________________________________________________________________________
+template <typename Iterator>
+static DPoint extendedEndpoint(Iterator it, Iterator end, double extra) {
+  const auto& p = *it;
+  while (++it != end) {
+    double len = util::geo::dist(p, *it);
+    if (len > 0) return util::geo::interpolate(p, *it, -extra / len);
+  }
+  return p;
+}
+
+// _____________________________________________________________________________
 void SvgRenderer::renderStationLabels(const Labeller& labeller,
                                       const RenderParams& rparams) {
   _w.openTag("g");
@@ -721,6 +732,12 @@ void SvgRenderer::renderStationLabels(const Labeller& labeller,
     std::string startOffset = "0";
     auto textPath = label.geom;
     double ang = util::geo::angBetween(textPath.front(), textPath.back());
+
+    // SVG drops glyphs beyond the path. Leave room for wider fallback fonts
+    // at the far end before reversing, so 100% still anchors at the station.
+    const auto& path = textPath.getLine();
+    textPath << extendedEndpoint(path.rbegin(), path.rend(),
+                                 label.fontSize * label.s.name.size());
 
     if ((fabs(ang) < (3 * M_PI / 2)) && (fabs(ang) > (M_PI / 2))) {
       shift = ".75em";
@@ -791,6 +808,15 @@ void SvgRenderer::renderLineLabels(const Labeller& labeller,
       shift = ".75em";
       textPath.reverse();
     }
+
+    // Equal extensions along the end segments keep the 50% anchor in place.
+    double extra = 0;
+    for (auto line : label.lines) {
+      extra += (line->label().size() + 1) * label.fontSize / 2;
+    }
+    const auto& path = textPath.getLine();
+    textPath >> extendedEndpoint(path.begin(), path.end(), extra);
+    textPath << extendedEndpoint(path.rbegin(), path.rend(), extra);
 
     std::stringstream points;
     std::map<std::string, std::string> pathPars;
